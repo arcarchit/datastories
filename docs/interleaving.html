@@ -6502,6 +6502,18 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="On-Interleaving">On Interleaving<a class="anchor-link" href="#On-Interleaving">¶</a></h1><p>Demo for the post <a href="https://architvora.com/2020/12/12/on-interleaving/">On Interleaving</a> on Data Stories.</p>
 <p>We want to see why interleaving converges faster than an A/B test. First the shoe example from the post, then a search ranker with team-draft interleaving.</p>
+<p><strong>What is the code trying to do?</strong></p>
+<p>We make a world where we already know that B is better. Then we test it in two ways, A/B test and interleaving, with the same number of people or queries. The method which finds B more often is the more sensitive one.</p>
+<ul>
+<li>Section 1 does it with shoes, where the maths is just a t-test.</li>
+<li>Section 2 does it with a search ranker. We write team-draft, simulate users who click, and repeat the experiment 1,000 times for each size.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>ab</code>, <code>inter</code> – result of each repeated experiment, True if it was significant</li>
+<li><code>rel</code> – hidden relevance of a document, which only the simulation knows</li>
+<li><code>team</code> – which ranker picked the item, 0 = A and 1 = B</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6536,6 +6548,13 @@ a.anchor-link {
 <li>option 1 – A/B test: 50 people get A, 50 get B</li>
 <li>option 2 – interleaved: everyone wears A on one foot and B on the other</li>
 </ul>
+<p>How the code does it, 5,000 times:</p>
+<ul>
+<li>Draw how active each of the 100 people is.</li>
+<li>wear = activity − quality of the sole + small noise. A has quality 0, B has 1.</li>
+<li>A/B test compares two groups of people. Interleaved compares two feet of the same person, so his activity cancels out.</li>
+<li>Note down if p-value was below 5%.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6548,12 +6567,18 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># one True / False per repeated experiment</span>
 <span class="n">ab</span><span class="p">,</span> <span class="n">inter</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">5000</span><span class="p">):</span>
+    <span class="c1"># how active each person is, this is the big source of noise</span>
     <span class="n">activity</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span>
+    <span class="c1"># wear of the sole for the given people, sole = 0 for A and 1 for B</span>
     <span class="n">wear</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">who</span><span class="p">,</span> <span class="n">sole</span><span class="p">:</span> <span class="n">activity</span><span class="p">[</span><span class="n">who</span><span class="p">]</span> <span class="o">-</span> <span class="n">sole</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">who</span><span class="p">))</span>
+    <span class="c1"># people 0-49, people 50-99, and everyone</span>
     <span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="p">,</span> <span class="n">all_</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="mi">100</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span>
+    <span class="c1"># two different groups of people -&gt; two-sample t-test</span>
     <span class="n">ab</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">ttest_ind</span><span class="p">(</span><span class="n">wear</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">wear</span><span class="p">(</span><span class="n">second</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">pvalue</span> <span class="o">&lt;</span> <span class="mf">.05</span><span class="p">)</span>
+    <span class="c1"># same person, both soles -&gt; test if the difference is 0</span>
     <span class="n">inter</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">ttest_1samp</span><span class="p">(</span><span class="n">wear</span><span class="p">(</span><span class="n">all_</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">-</span> <span class="n">wear</span><span class="p">(</span><span class="n">all_</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">pvalue</span> <span class="o">&lt;</span> <span class="mf">.05</span><span class="p">)</span>
 <span class="n">shoes</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"tests that find the better sole"</span><span class="p">:</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">ab</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">inter</span><span class="p">)]},</span> <span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s2">"A/B test"</span><span class="p">,</span> <span class="s2">"interleaved"</span><span class="p">])</span>
 <span class="n">shoes</span>
@@ -6620,6 +6645,7 @@ a.anchor-link {
 <li>Each captain picks his highest ranked item which is not yet in the list.</li>
 <li>We remember who picked which item. A click gives one point to that captain.</li>
 </ul>
+<p>The function returns the merged list and, for each item, the team which picked it. The small example merges two lists of 5 into a list of 4.</p>
 </div>
 </div>
 </div>
@@ -6632,14 +6658,22 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">team_draft</span><span class="p">(</span><span class="n">list_a</span><span class="p">,</span> <span class="n">list_b</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">rng</span><span class="p">):</span>
+    <span class="c1"># final list, who picked each item, and items already taken</span>
     <span class="n">merged</span><span class="p">,</span> <span class="n">team</span><span class="p">,</span> <span class="n">used</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="nb">set</span><span class="p">()</span>
+    <span class="c1"># pos = where each captain is in his list, picks = how many he has picked</span>
     <span class="n">lists</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">picks</span> <span class="o">=</span> <span class="p">(</span><span class="n">list_a</span><span class="p">,</span> <span class="n">list_b</span><span class="p">),</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
     <span class="k">while</span> <span class="nb">len</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">k</span><span class="p">:</span>
+        <span class="c1"># equal picks -&gt; toss a coin, else the captain with fewer picks goes next</span>
         <span class="n">t</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mf">.5</span><span class="p">)</span> <span class="k">if</span> <span class="n">picks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">picks</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">else</span> <span class="nb">int</span><span class="p">(</span><span class="n">picks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">picks</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+        <span class="c1"># skip items the other captain has already taken</span>
         <span class="k">while</span> <span class="n">lists</span><span class="p">[</span><span class="n">t</span><span class="p">][</span><span class="n">pos</span><span class="p">[</span><span class="n">t</span><span class="p">]]</span> <span class="ow">in</span> <span class="n">used</span><span class="p">:</span>
             <span class="n">pos</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="c1"># take the best one left and remember the team</span>
         <span class="n">item</span> <span class="o">=</span> <span class="n">lists</span><span class="p">[</span><span class="n">t</span><span class="p">][</span><span class="n">pos</span><span class="p">[</span><span class="n">t</span><span class="p">]]</span>
-        <span class="n">merged</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">);</span> <span class="n">team</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">t</span><span class="p">);</span> <span class="n">used</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">item</span><span class="p">);</span> <span class="n">picks</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="n">merged</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+        <span class="n">team</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>
+        <span class="n">used</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+        <span class="n">picks</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
     <span class="k">return</span> <span class="n">merged</span><span class="p">,</span> <span class="n">team</span>
 
 <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
@@ -6675,6 +6709,13 @@ a.anchor-link {
 <li>Some users click a lot, most click rarely.</li>
 <li>We know B is better. The question is how many queries each method needs to find it.</li>
 </ul>
+<p>How the code does it: <code>one_query</code> plays a single query and returns three numbers.</p>
+<ol>
+<li>Clicks if the user saw A's list (needed for the A/B test)</li>
+<li>Clicks if the user saw B's list (needed for the A/B test)</li>
+<li>B's points minus A's points if the user saw the merged list (needed for interleaving)</li>
+</ol>
+<p>We play 150,000 queries once and store them in <code>pool</code>.</p>
 </div>
 </div>
 </div>
@@ -6690,17 +6731,23 @@ a.anchor-link {
 <span class="n">look</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">K</span> <span class="o">+</span> <span class="mi">2</span><span class="p">))</span>          <span class="c1"># chance to look at each position</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">one_query</span><span class="p">(</span><span class="n">rng</span><span class="p">):</span>
+    <span class="c1"># most documents are not relevant, few are</span>
     <span class="n">rel</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">beta</span><span class="p">(</span><span class="mf">.5</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">DOCS</span><span class="p">)</span>
+    <span class="c1"># ranker A sees relevance with a lot of noise</span>
     <span class="n">noisy</span> <span class="o">=</span> <span class="n">rel</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mf">.25</span><span class="p">,</span> <span class="n">DOCS</span><span class="p">)</span>
     <span class="n">a</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argsort</span><span class="p">(</span><span class="o">-</span><span class="n">noisy</span><span class="p">))</span>
+    <span class="c1"># on 10% of queries B sees relevance with little noise, else B is same as A</span>
     <span class="n">b</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argsort</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="n">rel</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mf">.05</span><span class="p">,</span> <span class="n">DOCS</span><span class="p">))))</span> <span class="k">if</span> <span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">AFFECTED</span> <span class="k">else</span> <span class="n">a</span>
     <span class="n">user</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">lognormal</span><span class="p">(</span><span class="o">-</span><span class="mf">1.5</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span>        <span class="c1"># how much this user clicks</span>
+    <span class="c1"># click needs all three: relevant, user looked that far, user is a clicker</span>
     <span class="n">clicks</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">lst</span><span class="p">:</span> <span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">(</span><span class="n">K</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">rel</span><span class="p">[</span><span class="n">lst</span><span class="p">[:</span><span class="n">K</span><span class="p">]]</span> <span class="o">*</span> <span class="n">look</span> <span class="o">*</span> <span class="n">user</span>
     <span class="n">merged</span><span class="p">,</span> <span class="n">team</span> <span class="o">=</span> <span class="n">team_draft</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">K</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
     <span class="n">c</span><span class="p">,</span> <span class="n">team</span> <span class="o">=</span> <span class="n">clicks</span><span class="p">(</span><span class="n">merged</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">team</span><span class="p">)</span>
+    <span class="c1"># clicks on A's list, clicks on B's list, B's points minus A's points</span>
     <span class="k">return</span> <span class="n">clicks</span><span class="p">(</span><span class="n">a</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span> <span class="n">clicks</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span> <span class="n">c</span><span class="p">[</span><span class="n">team</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">-</span> <span class="n">c</span><span class="p">[</span><span class="n">team</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
 
 <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># one row per query, three columns</span>
 <span class="n">pool</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">one_query</span><span class="p">(</span><span class="n">rng</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">150_000</span><span class="p">)],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"clicks per query, ranker A: </span><span class="si">%.4f</span><span class="s2">, ranker B: </span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">pool</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="mi">0</span><span class="p">)))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"interleaving, B points minus A points per query: </span><span class="si">%.4f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">pool</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
@@ -6731,6 +6778,11 @@ interleaving, B points minus A points per query: 0.0117
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>Now repeat many experiments of each size from this pool. Both methods get the same number of queries.</p>
+<p>How the code does it: pick n queries at random from the pool, run the test on them, check if t is above 1.96. Do it 1,000 times and report the share that found B.</p>
+<ul>
+<li>A/B test: first half of the queries use column 1, second half use column 2.</li>
+<li>Interleaving: all queries use column 3, and we test if the average is above 0.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6745,16 +6797,21 @@ interleaving, B points minus A points per query: 0.0117
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">share_found</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">trials</span><span class="o">=</span><span class="mi">1000</span><span class="p">):</span>
     <span class="n">rng</span><span class="p">,</span> <span class="n">hits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">0</span>
     <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">trials</span><span class="p">):</span>
+        <span class="c1"># n random queries from the pool</span>
         <span class="n">pick</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">pool</span><span class="p">),</span> <span class="n">n</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">"A/B test"</span><span class="p">:</span>                       <span class="c1"># half the queries see each ranker</span>
             <span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">pool</span><span class="p">[</span><span class="n">pick</span><span class="p">[:</span> <span class="n">n</span> <span class="o">//</span> <span class="mi">2</span><span class="p">],</span> <span class="mi">0</span><span class="p">],</span> <span class="n">pool</span><span class="p">[</span><span class="n">pick</span><span class="p">[</span><span class="n">n</span> <span class="o">//</span> <span class="mi">2</span><span class="p">:],</span> <span class="mi">1</span><span class="p">]</span>
+            <span class="c1"># gap between two averages / its standard error</span>
             <span class="n">t</span> <span class="o">=</span> <span class="p">(</span><span class="n">y</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">-</span> <span class="n">x</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">var</span><span class="p">()</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">+</span> <span class="n">y</span><span class="o">.</span><span class="n">var</span><span class="p">()</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>                                          <span class="c1"># every query votes</span>
             <span class="n">d</span> <span class="o">=</span> <span class="n">pool</span><span class="p">[</span><span class="n">pick</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+            <span class="c1"># average difference / its standard error</span>
             <span class="n">t</span> <span class="o">=</span> <span class="n">d</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">/</span> <span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">std</span><span class="p">()</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
+        <span class="c1"># count it if B came out significantly better</span>
         <span class="n">hits</span> <span class="o">+=</span> <span class="n">t</span> <span class="o">&gt;</span> <span class="mf">1.96</span>
     <span class="k">return</span> <span class="n">hits</span> <span class="o">/</span> <span class="n">trials</span>
 
+<span class="c1"># same sizes for both methods</span>
 <span class="n">sizes</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1000</span><span class="p">,</span> <span class="mi">3000</span><span class="p">,</span> <span class="mi">10_000</span><span class="p">,</span> <span class="mi">30_000</span><span class="p">,</span> <span class="mi">100_000</span><span class="p">]</span>
 <span class="n">found</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="n">m</span><span class="p">:</span> <span class="p">[</span><span class="n">share_found</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">sizes</span><span class="p">]</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"A/B test"</span><span class="p">,</span> <span class="s2">"interleaving"</span><span class="p">)},</span> <span class="n">index</span><span class="o">=</span><span class="n">sizes</span><span class="p">)</span>
 <span class="n">found</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"queries"</span>
@@ -6839,7 +6896,10 @@ interleaving, B points minus A points per query: 0.0117
 <div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">found</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">logx</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">6.5</span><span class="p">,</span> <span class="mf">3.4</span><span class="p">));</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"share of tests that find B"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="mf">.8</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"grey"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">found</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">logx</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">6.5</span><span class="p">,</span> <span class="mf">3.4</span><span class="p">));</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"share of tests that find B"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="mf">.8</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"grey"</span><span class="p">)</span>       <span class="c1"># usual target, 80% power</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 </div>
 </div>

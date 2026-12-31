@@ -6502,6 +6502,19 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="Nearest-Neighbour-Search">Nearest Neighbour Search<a class="anchor-link" href="#Nearest-Neighbour-Search">¶</a></h1><p>Demo for the post <a href="https://architvora.com/2018/10/09/nearest-neighbor-search/">Nearest Neighbour Search</a> on Data Stories.</p>
 <p>KD-trees work well in low dimensions and stop helping in high dimensions. LSH trades some accuracy for speed. We measure both by counting how many points we have to look at.</p>
+<p><strong>What is the code trying to do?</strong></p>
+<p>Speed in seconds depends on the machine and the library. So we count something which does not: <strong>for one query, what share of points do we compare with?</strong> Brute force is 100%. A good index is much lower.</p>
+<ul>
+<li><strong>Section 1:</strong> build a KD-tree for 2, 4, ... 32 dimensions and count.</li>
+<li><strong>Section 2:</strong> write LSH from scratch, and measure recall (did we find the true neighbour?) along with the share of points checked.</li>
+<li><strong>Section 3:</strong> three tiny documents to compare cosine and Euclidean.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>N</code> – number of points, <code>Q</code> – number of queries, <code>d</code> or <code>D</code> – dimensions</li>
+<li><code>recall@1</code> – share of queries for which we found the exact nearest neighbour</li>
+<li><code>codes</code> – bucket number of each point</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6534,6 +6547,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="1)-KD-tree-and-the-curse-of-dimensionality">1) KD-tree and the curse of dimensionality<a class="anchor-link" href="#1)-KD-tree-and-the-curse-of-dimensionality">¶</a></h2><p>20,000 random points, exact 1-NN. We count distance calculations per query. Brute force needs 20,000.</p>
+<p>How the code does it: for each dimension draw random points, build the tree, run 200 queries. Scikit-learn keeps a count of distance calculations, which we read with <code>get_n_calls</code>. Last column compares the nearest point with an average point, for one query.</p>
 </div>
 </div>
 </div>
@@ -6549,10 +6563,15 @@ a.anchor-link {
 <span class="n">N</span><span class="p">,</span> <span class="n">Q</span> <span class="o">=</span> <span class="mi">20_000</span><span class="p">,</span> <span class="mi">200</span>
 <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">24</span><span class="p">,</span> <span class="mi">32</span><span class="p">):</span>
+    <span class="c1"># N points and Q queries, uniform in a d-dimensional box</span>
     <span class="n">X</span><span class="p">,</span> <span class="n">q</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">((</span><span class="n">N</span><span class="p">,</span> <span class="n">d</span><span class="p">)),</span> <span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">((</span><span class="n">Q</span><span class="p">,</span> <span class="n">d</span><span class="p">))</span>
     <span class="n">tree</span> <span class="o">=</span> <span class="n">KDTree</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">leaf_size</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
-    <span class="n">tree</span><span class="o">.</span><span class="n">reset_n_calls</span><span class="p">();</span> <span class="n">tree</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="c1"># count distance calculations only for the queries</span>
+    <span class="n">tree</span><span class="o">.</span><span class="n">reset_n_calls</span><span class="p">()</span>
+    <span class="n">tree</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="c1"># distances from the first query to all points</span>
     <span class="n">dist</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">X</span> <span class="o">-</span> <span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="c1"># share of points checked per query (capped at 1), and nearest / average distance</span>
     <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">d</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="n">tree</span><span class="o">.</span><span class="n">get_n_calls</span><span class="p">()</span> <span class="o">/</span> <span class="n">Q</span> <span class="o">/</span> <span class="n">N</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">dist</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">/</span> <span class="n">dist</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
 <span class="n">kd</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"dimensions"</span><span class="p">,</span> <span class="s2">"share of points checked"</span><span class="p">,</span> <span class="s2">"nearest / average distance"</span><span class="p">])</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"dimensions"</span><span class="p">)</span>
 <span class="n">kd</span>
@@ -6654,6 +6673,13 @@ a.anchor-link {
 <li>Search only the query's bucket. If we have budget, flip one bit and look at the neighbouring buckets, then two bits.</li>
 </ul>
 <p>Real embeddings are not uniform, they come in groups. So we make 20,000 vectors of 64 dimensions around 500 centres.</p>
+<p>How the code does it:</p>
+<ul>
+<li><code>true_nn</code> is the exact answer by brute force. We need it to measure recall.</li>
+<li>Inside <code>lsh</code>, each plane gives one bit per point: which side is it on? With 6 planes we get 6 bits, so 64 possible buckets. We read the bits as one number, the bucket number.</li>
+<li>For a query, collect points from its own bucket, then from buckets which differ by one bit, then two.</li>
+<li>Among the collected points take the closest one, and check if it is the true neighbour.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6667,29 +6693,43 @@ a.anchor-link {
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">D</span> <span class="o">=</span> <span class="mi">64</span>
+<span class="c1"># 500 group centres</span>
 <span class="n">centres</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mi">500</span><span class="p">,</span> <span class="n">D</span><span class="p">))</span>
+<span class="c1"># scale to length 1, so that dot product = cosine</span>
 <span class="n">unit</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">V</span><span class="p">:</span> <span class="n">V</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">V</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">keepdims</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># each point = a random centre + noise, queries are made the same way</span>
 <span class="n">X</span> <span class="o">=</span> <span class="n">unit</span><span class="p">(</span><span class="n">centres</span><span class="p">[</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="n">N</span><span class="p">)]</span> <span class="o">+</span> <span class="mf">0.6</span> <span class="o">*</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">N</span><span class="p">,</span> <span class="n">D</span><span class="p">)))</span>
 <span class="n">q</span> <span class="o">=</span> <span class="n">unit</span><span class="p">(</span><span class="n">centres</span><span class="p">[</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="n">Q</span><span class="p">)]</span> <span class="o">+</span> <span class="mf">0.6</span> <span class="o">*</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">Q</span><span class="p">,</span> <span class="n">D</span><span class="p">)))</span>
 <span class="n">true_nn</span> <span class="o">=</span> <span class="p">(</span><span class="n">q</span> <span class="o">@</span> <span class="n">X</span><span class="o">.</span><span class="n">T</span><span class="p">)</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>                         <span class="c1"># exact answer by cosine</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">lsh</span><span class="p">(</span><span class="n">n_planes</span><span class="p">,</span> <span class="n">max_flips</span><span class="p">):</span>
+    <span class="c1"># each random plane is one column</span>
     <span class="n">planes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">n_planes</span><span class="p">))</span>
+    <span class="c1"># 1, 2, 4, 8, ... to turn a list of bits into one number</span>
     <span class="n">bits</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n_planes</span><span class="p">)</span>
+    <span class="c1"># which side of each plane -&gt; bits -&gt; bucket number</span>
     <span class="n">codes</span> <span class="o">=</span> <span class="p">(</span><span class="n">X</span> <span class="o">@</span> <span class="n">planes</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">@</span> <span class="n">bits</span>
+    <span class="c1"># bucket number -&gt; list of points in it</span>
     <span class="n">table</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="nb">list</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">codes</span><span class="p">):</span> <span class="n">table</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">codes</span><span class="p">):</span>
+        <span class="n">table</span><span class="p">[</span><span class="n">c</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
     <span class="n">found</span><span class="p">,</span> <span class="n">checked</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span>
     <span class="k">for</span> <span class="n">vec</span><span class="p">,</span> <span class="n">answer</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">true_nn</span><span class="p">):</span>
+        <span class="c1"># bucket of the query</span>
         <span class="n">home</span> <span class="o">=</span> <span class="nb">int</span><span class="p">((</span><span class="n">vec</span> <span class="o">@</span> <span class="n">planes</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">@</span> <span class="n">bits</span><span class="p">)</span>
+        <span class="c1"># points we will compare with</span>
         <span class="n">cand</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">flips</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">max_flips</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="c1"># all ways to choose which bits to flip</span>
             <span class="k">for</span> <span class="n">combo</span> <span class="ow">in</span> <span class="n">combinations</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">n_planes</span><span class="p">),</span> <span class="n">flips</span><span class="p">):</span>
+                <span class="c1"># XOR flips the chosen bits and gives the neighbouring bucket</span>
                 <span class="n">cand</span> <span class="o">+=</span> <span class="n">table</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">home</span> <span class="o">^</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">b</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">combo</span><span class="p">),</span> <span class="p">[])</span>
         <span class="n">checked</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">cand</span><span class="p">)</span>
+        <span class="c1"># closest candidate by cosine, is it the exact answer?</span>
         <span class="n">found</span> <span class="o">+=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">cand</span><span class="p">)</span> <span class="ow">and</span> <span class="n">cand</span><span class="p">[</span><span class="nb">int</span><span class="p">((</span><span class="n">X</span><span class="p">[</span><span class="n">cand</span><span class="p">]</span> <span class="o">@</span> <span class="n">vec</span><span class="p">)</span><span class="o">.</span><span class="n">argmax</span><span class="p">())]</span> <span class="o">==</span> <span class="n">answer</span>
     <span class="k">return</span> <span class="n">found</span> <span class="o">/</span> <span class="n">Q</span><span class="p">,</span> <span class="n">checked</span> <span class="o">/</span> <span class="n">Q</span> <span class="o">/</span> <span class="n">N</span>
 
+<span class="c1"># try 6, 10, 14 planes with 0, 1, 2 flips</span>
 <span class="n">rows</span> <span class="o">=</span> <span class="p">[(</span><span class="n">p</span><span class="p">,</span> <span class="n">f</span><span class="p">,</span> <span class="o">*</span><span class="n">lsh</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">f</span><span class="p">))</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">14</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)]</span>
 <span class="n">res</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"planes"</span><span class="p">,</span> <span class="s2">"bits flipped"</span><span class="p">,</span> <span class="s2">"recall@1"</span><span class="p">,</span> <span class="s2">"share of points checked"</span><span class="p">])</span>
 <span class="n">res</span>
@@ -6800,6 +6840,17 @@ a.anchor-link {
 </div>
 </div>
 </div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6317dc7c">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<p>Each line is one number of planes. Moving right on a line means flipping more bits.</p>
+</div>
+</div>
+</div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-06">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -6809,8 +6860,13 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">6.5</span><span class="p">,</span> <span class="mf">3.4</span><span class="p">))</span>
-<span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">res</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"planes"</span><span class="p">):</span> <span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="s2">"share of points checked"</span><span class="p">],</span> <span class="n">g</span><span class="p">[</span><span class="s2">"recall@1"</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="s2"> planes"</span><span class="p">)</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">xscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"share of points checked"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"recall@1"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">res</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"planes"</span><span class="p">):</span>
+    <span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="s2">"share of points checked"</span><span class="p">],</span> <span class="n">g</span><span class="p">[</span><span class="s2">"recall@1"</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="s2"> planes"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"share of points checked"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"recall@1"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 </div>
 </div>
@@ -6841,6 +6897,7 @@ a.anchor-link {
 <li>This is the same knob as <code>nprobe</code> in IVF indexes: how many buckets to visit per query.</li>
 </ul>
 <h2 id="3)-Cosine-vs-Euclidean">3) Cosine vs Euclidean<a class="anchor-link" href="#3)-Cosine-vs-Euclidean">¶</a></h2><p>Document B is document A pasted three times. Document C has the same length as A, but is on another topic.</p>
+<p>Each document is a vector of word counts over three words.</p>
 </div>
 </div>
 </div>
@@ -6852,7 +6909,8 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">,</span> <span class="n">C</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">3.</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">9.</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># B = 3 × A, C is another topic</span>
+<span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">,</span> <span class="n">C</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">3.</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">9.</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
 <span class="n">cos</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="n">a</span> <span class="o">@</span> <span class="n">b</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"Euclidean distance"</span><span class="p">:</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span> <span class="o">-</span> <span class="n">B</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span> <span class="o">-</span> <span class="n">C</span><span class="p">)],</span> <span class="s2">"cosine similarity"</span><span class="p">:</span> <span class="p">[</span><span class="n">cos</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">),</span> <span class="n">cos</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">C</span><span class="p">)]},</span> <span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s2">"A and B (same text, longer)"</span><span class="p">,</span> <span class="s2">"A and C (different topic)"</span><span class="p">])</span>
 </pre></div>
