@@ -6506,6 +6506,17 @@ a.anchor-link {
 <li>What does resampling change, and what does it not change?</li>
 <li>What goes wrong if we oversample before cross validation?</li>
 </ol>
+<p><strong>What is the code trying to do?</strong></p>
+<ul>
+<li><strong>Section 1:</strong> train the same logistic regression four times on the same data: as it is, with class weights, oversampled and under-sampled. Test set is never resampled. Then compare all metrics side by side.</li>
+<li><strong>Section 2:</strong> use labels which are pure coin toss, so no model can learn anything. If we still get a good score, the evaluation is leaking.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>X</code>, <code>y</code> – training data, <code>Xt</code>, <code>yt</code> – test data</li>
+<li><code>pos</code>, <code>neg</code> – row numbers of positives and negatives</li>
+<li><code>cut</code> – threshold, we call a row positive if its prediction is above it</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6539,6 +6550,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Data">Data<a class="anchor-link" href="#Data">¶</a></h2><p>About 3% positives, 5 features, and the classes overlap.</p>
+<p>How the code does it: the label depends on the first three features, the last two are useless. −4.6 is the intercept which keeps positives rare. <code>oversample</code> repeats positives till both classes have the same size. <code>undersample</code> throws away negatives till they do.</p>
 </div>
 </div>
 </div>
@@ -6552,20 +6564,28 @@ a.anchor-link {
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">make_data</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">rng</span><span class="p">):</span>
     <span class="n">X</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+    <span class="c1"># true weights: 1.2, -0.8, 0.6 and two useless features</span>
     <span class="n">logit</span> <span class="o">=</span> <span class="o">-</span><span class="mf">4.6</span> <span class="o">+</span> <span class="n">X</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.2</span><span class="p">,</span> <span class="o">-</span><span class="mf">.8</span><span class="p">,</span> <span class="mf">.6</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+    <span class="c1"># turn the score into a probability, then toss a coin with that probability</span>
     <span class="k">return</span> <span class="n">X</span><span class="p">,</span> <span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="o">-</span><span class="n">logit</span><span class="p">)))</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 
 <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-<span class="n">X</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">make_data</span><span class="p">(</span><span class="mi">40_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">);</span> <span class="n">Xt</span><span class="p">,</span> <span class="n">yt</span> <span class="o">=</span> <span class="n">make_data</span><span class="p">(</span><span class="mi">200_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
+<span class="c1"># train 40,000 rows, test 200,000 rows</span>
+<span class="n">X</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">make_data</span><span class="p">(</span><span class="mi">40_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
+<span class="n">Xt</span><span class="p">,</span> <span class="n">yt</span> <span class="o">=</span> <span class="n">make_data</span><span class="p">(</span><span class="mi">200_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"positives: train </span><span class="si">%.2f%%</span><span class="s2">, test </span><span class="si">%.2f%%</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">y</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="mi">100</span> <span class="o">*</span> <span class="n">yt</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">oversample</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">rng</span><span class="p">):</span>
     <span class="n">pos</span><span class="p">,</span> <span class="n">neg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
-    <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">neg</span><span class="p">,</span> <span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">neg</span><span class="p">))];</span> <span class="k">return</span> <span class="n">X</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+    <span class="c1"># keep all negatives, draw positives with repetition until counts match</span>
+    <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">neg</span><span class="p">,</span> <span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">neg</span><span class="p">))]</span>
+    <span class="k">return</span> <span class="n">X</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">undersample</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">rng</span><span class="p">):</span>
     <span class="n">pos</span><span class="p">,</span> <span class="n">neg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
-    <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">pos</span><span class="p">,</span> <span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">neg</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">pos</span><span class="p">),</span> <span class="n">replace</span><span class="o">=</span><span class="kc">False</span><span class="p">)];</span> <span class="k">return</span> <span class="n">X</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+    <span class="c1"># keep all positives, draw the same number of negatives without repetition</span>
+    <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">pos</span><span class="p">,</span> <span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">neg</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">pos</span><span class="p">),</span> <span class="n">replace</span><span class="o">=</span><span class="kc">False</span><span class="p">)]</span>
+    <span class="k">return</span> <span class="n">X</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
 </pre></div>
 </div>
 </div>
@@ -6591,7 +6611,7 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1)-What-does-resampling-change?">1) What does resampling change?<a class="anchor-link" href="#1)-What-does-resampling-change?">¶</a></h2>
+<h2 id="1)-What-does-resampling-change?">1) What does resampling change?<a class="anchor-link" href="#1)-What-does-resampling-change?">¶</a></h2><p>How the code does it: <code>fit</code> trains on whatever data we give it and predicts on the test set. <code>report</code> computes all metrics for those predictions.</p>
 </div>
 </div>
 </div>
@@ -6604,10 +6624,13 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">report</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">cut</span><span class="o">=</span><span class="mf">.5</span><span class="p">):</span>
+    <span class="c1"># hard yes / no decision</span>
     <span class="n">h</span> <span class="o">=</span> <span class="n">p</span> <span class="o">&gt;</span> <span class="n">cut</span>
+    <span class="c1"># AUCs use the probability p, the rest use the yes / no decision h</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"ROC-AUC"</span><span class="p">:</span> <span class="n">roc_auc_score</span><span class="p">(</span><span class="n">yt</span><span class="p">,</span> <span class="n">p</span><span class="p">),</span> <span class="s2">"PR-AUC"</span><span class="p">:</span> <span class="n">average_precision_score</span><span class="p">(</span><span class="n">yt</span><span class="p">,</span> <span class="n">p</span><span class="p">),</span> <span class="s2">"precision"</span><span class="p">:</span> <span class="n">precision_score</span><span class="p">(</span><span class="n">yt</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span> <span class="s2">"recall"</span><span class="p">:</span> <span class="n">recall_score</span><span class="p">(</span><span class="n">yt</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span>
             <span class="s2">"F1"</span><span class="p">:</span> <span class="n">f1_score</span><span class="p">(</span><span class="n">yt</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span> <span class="s2">"average prediction / actual"</span><span class="p">:</span> <span class="n">p</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">/</span> <span class="n">yt</span><span class="o">.</span><span class="n">mean</span><span class="p">()}</span>
 
+<span class="c1"># train on (X, y), return the predicted probability on the test set</span>
 <span class="n">fit</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="o">**</span><span class="n">k</span><span class="p">:</span> <span class="n">LogisticRegression</span><span class="p">(</span><span class="o">**</span><span class="n">k</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span><span class="o">.</span><span class="n">predict_proba</span><span class="p">(</span><span class="n">Xt</span><span class="p">)[:,</span> <span class="mi">1</span><span class="p">]</span>
 <span class="n">plain</span> <span class="o">=</span> <span class="n">fit</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span>
 <span class="n">over</span> <span class="o">=</span> <span class="n">fit</span><span class="p">(</span><span class="o">*</span><span class="n">oversample</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">rng</span><span class="p">))</span>
@@ -6709,6 +6732,7 @@ a.anchor-link {
 <li><strong>Probabilities are no longer real.</strong> After resampling the average prediction is many times the actual rate. That is a problem if we use the number itself, e.g. for bidding.</li>
 </ul>
 <p><strong>Same thing by moving the threshold only.</strong> We keep the plain model and pick the cut which flags as many rows as oversampling does:</p>
+<p>How the code does it: find the share of rows which the oversampled model flags at 0.5, then find the cut on the plain model which flags the same share.</p>
 </div>
 </div>
 </div>
@@ -6720,7 +6744,8 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="mi">1</span> <span class="o">-</span> <span class="p">(</span><span class="n">over</span> <span class="o">&gt;</span> <span class="mf">.5</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># cut which flags the same share of rows as oversampling does</span>
+<span class="n">cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="mi">1</span> <span class="o">-</span> <span class="p">(</span><span class="n">over</span> <span class="o">&gt;</span> <span class="mf">.5</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"oversampling, cut 0.5"</span><span class="p">:</span> <span class="n">report</span><span class="p">(</span><span class="n">over</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"no resampling, cut </span><span class="si">{</span><span class="n">cut</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">report</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">cut</span><span class="p">)})</span><span class="o">.</span><span class="n">T</span>
 </pre></div>
 </div>
@@ -6799,6 +6824,7 @@ a.anchor-link {
 q = prediction of the model trained on resampled data
 w = (negatives per positive in real data) / (negatives per positive in training data)
 </code></pre>
+<p>How the code does it: apply the formula to predictions of the oversampled model and compare the average prediction with the actual rate. 1.0 means they agree.</p>
 </div>
 </div>
 </div>
@@ -6811,6 +6837,7 @@ w = (negatives per positive in real data) / (negatives per positive in training 
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">w</span> <span class="o">=</span> <span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="p">(</span><span class="n">y</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>          <span class="c1"># training data after resampling is 1 : 1</span>
+<span class="c1"># shrink the odds back by w</span>
 <span class="n">fixed</span> <span class="o">=</span> <span class="n">over</span> <span class="o">/</span> <span class="p">(</span><span class="n">over</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">over</span><span class="p">)</span> <span class="o">*</span> <span class="n">w</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"average prediction / actual: before </span><span class="si">%.2f</span><span class="s2">, after </span><span class="si">%.2f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">over</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">/</span> <span class="n">yt</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">fixed</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">/</span> <span class="n">yt</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
 </pre></div>
@@ -6839,6 +6866,11 @@ w = (negatives per positive in real data) / (negatives per positive in training 
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="2)-Oversampling-before-cross-validation">2) Oversampling before cross validation<a class="anchor-link" href="#2)-Oversampling-before-cross-validation">¶</a></h2><p>The post says validation set should come from the original data. Here is what happens otherwise. To make it clear we use <strong>random labels</strong>, so there is nothing to learn and an honest ROC-AUC is 0.5.</p>
+<p>How the code does it: <code>cv_auc</code> runs 5-fold cross validation in two ways.</p>
+<ul>
+<li><code>inside=False</code> – data was already oversampled before we split it</li>
+<li><code>inside=True</code> – split first, then oversample only the training part</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6851,15 +6883,19 @@ w = (negatives per positive in real data) / (negatives per positive in training 
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># 5% positives, label has nothing to do with the features</span>
 <span class="n">Xr</span><span class="p">,</span> <span class="n">yr</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mi">2000</span><span class="p">,</span> <span class="mi">5</span><span class="p">)),</span> <span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">(</span><span class="mi">2000</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">.05</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">cv_auc</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">inside</span><span class="p">):</span>
     <span class="n">s</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">tr</span><span class="p">,</span> <span class="n">va</span> <span class="ow">in</span> <span class="n">StratifiedKFold</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">shuffle</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">random_state</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">):</span>
+        <span class="c1"># inside=True: oversample only the training part of this fold</span>
         <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">oversample</span><span class="p">(</span><span class="n">X</span><span class="p">[</span><span class="n">tr</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">tr</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span> <span class="k">if</span> <span class="n">inside</span> <span class="k">else</span> <span class="p">(</span><span class="n">X</span><span class="p">[</span><span class="n">tr</span><span class="p">],</span> <span class="n">y</span><span class="p">[</span><span class="n">tr</span><span class="p">])</span>
+        <span class="c1"># train a random forest, measure AUC on the validation part</span>
         <span class="n">s</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">roc_auc_score</span><span class="p">(</span><span class="n">y</span><span class="p">[</span><span class="n">va</span><span class="p">],</span> <span class="n">RandomForestClassifier</span><span class="p">(</span><span class="mi">100</span><span class="p">,</span> <span class="n">random_state</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_jobs</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">predict_proba</span><span class="p">(</span><span class="n">X</span><span class="p">[</span><span class="n">va</span><span class="p">])[:,</span> <span class="mi">1</span><span class="p">]))</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
 
+<span class="c1"># honest answer is 0.5, since labels are random</span>
 <span class="n">leak</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"ROC-AUC"</span><span class="p">:</span> <span class="p">[</span><span class="n">cv_auc</span><span class="p">(</span><span class="o">*</span><span class="n">oversample</span><span class="p">(</span><span class="n">Xr</span><span class="p">,</span> <span class="n">yr</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)),</span> <span class="n">inside</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">cv_auc</span><span class="p">(</span><span class="n">Xr</span><span class="p">,</span> <span class="n">yr</span><span class="p">,</span> <span class="n">inside</span><span class="o">=</span><span class="kc">True</span><span class="p">)]},</span>
                     <span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s2">"wrong: oversample, then split"</span><span class="p">,</span> <span class="s2">"right: split, then oversample only train"</span><span class="p">])</span>
 <span class="n">leak</span>

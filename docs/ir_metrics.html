@@ -6502,6 +6502,20 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="IR-metrics">IR metrics<a class="anchor-link" href="#IR-metrics">¶</a></h1><p>Demo for the post <a href="https://architvora.com/2019/11/20/ir-metrics/">IR metrics</a> on Data Stories.</p>
 <p>We code the metrics, check them on the examples from the post, and then see where they disagree.</p>
+<p><strong>What is the code trying to do?</strong></p>
+<ul>
+<li>First cell writes each metric as a small function, straight from its definition.</li>
+<li><strong>Section 1</strong> runs them on the examples of the post, so you can match the numbers by hand.</li>
+<li><strong>Section 2</strong> gives the same four rankings to every metric and shows that they do not agree on the best one.</li>
+<li><strong>Section 3</strong> shows why P@10 is unfair to queries with few relevant documents.</li>
+<li><strong>Section 4</strong> simulates two search systems to see how many queries we need before the better one wins.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>rel</code> – list of 1 / 0, relevant or not, in the order the system ranked them. <code>[0, 0, 1]</code> means first hit is at position 3.</li>
+<li><code>grades</code> – same, but with levels 0, 1, 2 instead of yes / no</li>
+<li><code>k</code> – how many results from the top we look at</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6522,22 +6536,28 @@ a.anchor-link {
 
 <span class="k">def</span><span class="w"> </span><span class="nf">reciprocal_rank</span><span class="p">(</span><span class="n">rel</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""rel = 1/0 for each position of the ranked list"""</span>
+    <span class="c1"># positions of relevant results, first one is all we need</span>
     <span class="n">hits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">rel</span><span class="p">)</span>
     <span class="k">return</span> <span class="mi">1</span> <span class="o">/</span> <span class="p">(</span><span class="n">hits</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">hits</span><span class="p">)</span> <span class="k">else</span> <span class="mf">0.0</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">average_precision</span><span class="p">(</span><span class="n">rel</span><span class="p">,</span> <span class="n">total_relevant</span><span class="p">):</span>
     <span class="n">rel</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">rel</span><span class="p">)</span>
+    <span class="c1"># precision after each position</span>
     <span class="n">precision</span> <span class="o">=</span> <span class="n">rel</span><span class="o">.</span><span class="n">cumsum</span><span class="p">()</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rel</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="c1"># keep precision only where there is a hit, divide by all relevant documents</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">precision</span> <span class="o">*</span> <span class="n">rel</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">total_relevant</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">precision_at</span><span class="p">(</span><span class="n">rel</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
+    <span class="c1"># share of relevant results in the top k</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">rel</span><span class="p">[:</span><span class="n">k</span><span class="p">])</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">dcg</span><span class="p">(</span><span class="n">grades</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
     <span class="n">g</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">grades</span><span class="p">[:</span><span class="n">k</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="c1"># gain 2^grade - 1, divided by log2(position + 1)</span>
     <span class="k">return</span> <span class="p">((</span><span class="mi">2</span> <span class="o">**</span> <span class="n">g</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">g</span><span class="p">)</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)))</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">ndcg</span><span class="p">(</span><span class="n">grades</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
+    <span class="c1"># best possible DCG, when grades are sorted high to low</span>
     <span class="n">ideal</span> <span class="o">=</span> <span class="n">dcg</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">grades</span><span class="p">,</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">k</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">dcg</span><span class="p">(</span><span class="n">grades</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span> <span class="o">/</span> <span class="n">ideal</span> <span class="k">if</span> <span class="n">ideal</span> <span class="k">else</span> <span class="mf">0.0</span>
 </pre></div>
@@ -6553,6 +6573,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="1)-Examples-from-the-post">1) Examples from the post<a class="anchor-link" href="#1)-Examples-from-the-post">¶</a></h2><p><strong>MRR:</strong> first relevant result at positions 3, 1 and 2.</p>
+<p>Expected: 1/3, 1 and 1/2, average 0.61.</p>
 </div>
 </div>
 </div>
@@ -6592,6 +6613,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><strong>Average precision:</strong> documents 1, 2 and 5 are relevant.</p>
+<p>How the code does it: each system is a list of document ids in ranked order. We turn it into 1 / 0 by checking if the id is in the relevant set.</p>
 </div>
 </div>
 </div>
@@ -6668,6 +6690,7 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>System 1 is (1/1 + 2/2 + 3/6) / 3 = 2.5 / 3 = 0.83.</p>
 <p><strong>NDCG:</strong> relevance grades 2, 1, 2, 0, 1 at positions 1 to 5.</p>
+<p>How the code does it: the table shows one row per position. Add up the last column to get DCG. Ideal DCG is the same sum with grades sorted from high to low.</p>
 </div>
 </div>
 </div>
@@ -6785,6 +6808,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="2)-Where-do-the-metrics-disagree?">2) Where do the metrics disagree?<a class="anchor-link" href="#2)-Where-do-the-metrics-disagree?">¶</a></h2><p>Four rankings of 10 results. Same query, 4 relevant documents: two are perfect (grade 2) and two are okay (grade 1).</p>
+<p>How the code does it: score every list with every metric. For RR, AP and precision, any grade above 0 counts as relevant.</p>
 </div>
 </div>
 </div>
@@ -6802,6 +6826,7 @@ a.anchor-link {
          <span class="s2">"D: nothing on top, then all hits"</span><span class="p">:</span>       <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]}</span>
 <span class="n">rows</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">lists</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="c1"># grade above 0 counts as relevant</span>
     <span class="n">r</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">g</span><span class="p">]</span>
     <span class="n">rows</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"RR"</span><span class="p">:</span> <span class="n">reciprocal_rank</span><span class="p">(</span><span class="n">r</span><span class="p">),</span> <span class="s2">"AP"</span><span class="p">:</span> <span class="n">average_precision</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="s2">"P@5"</span><span class="p">:</span> <span class="n">precision_at</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="s2">"P@10"</span><span class="p">:</span> <span class="n">precision_at</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span> <span class="s2">"NDCG@10"</span><span class="p">:</span> <span class="n">ndcg</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="mi">10</span><span class="p">)}</span>
 <span class="n">compare</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="o">.</span><span class="n">T</span>
@@ -6898,6 +6923,7 @@ a.anchor-link {
 <li><strong>RR prefers A over D</strong>, AP and NDCG prefer D. So the metric you pick decides which ranker wins.</li>
 </ul>
 <h2 id="3)-Why-precision-at-k-is-hard-to-average">3) Why precision at k is hard to average<a class="anchor-link" href="#3)-Why-precision-at-k-is-hard-to-average">¶</a></h2><p>If a query has only 2 relevant documents, a perfect ranker gets at most 0.2 at P@10. R-precision fixes this by using k = number of relevant documents.</p>
+<p>How the code does it: <code>perfect</code> puts all R relevant documents on top, so no ranker can do better. Any score below 1 is a limit of the metric, not of the ranker.</p>
 </div>
 </div>
 </div>
@@ -6909,7 +6935,8 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">perfect</span> <span class="o">=</span> <span class="p">{</span><span class="n">R</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">R</span> <span class="o">+</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="mi">30</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="k">for</span> <span class="n">R</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">)}</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># R relevant documents on top, then only irrelevant ones</span>
+<span class="n">perfect</span> <span class="o">=</span> <span class="p">{</span><span class="n">R</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">R</span> <span class="o">+</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="mi">30</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="k">for</span> <span class="n">R</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">)}</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="n">R</span><span class="p">:</span> <span class="p">{</span><span class="s2">"P@10"</span><span class="p">:</span> <span class="n">precision_at</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span> <span class="s2">"R-precision"</span><span class="p">:</span> <span class="n">precision_at</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">R</span><span class="p">),</span> <span class="s2">"AP"</span><span class="p">:</span> <span class="n">average_precision</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">R</span><span class="p">)}</span> <span class="k">for</span> <span class="n">R</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">perfect</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span><span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="s2">"perfect ranker"</span><span class="p">)</span>
 </pre></div>
 </div>
@@ -6996,6 +7023,13 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="4)-Why-MAP-needs-many-queries">4) Why MAP needs many queries<a class="anchor-link" href="#4)-Why-MAP-needs-many-queries">¶</a></h2><p>Queries differ a lot in how hard they are, systems differ only a little. Here system 2 is slightly better on every query. How often does it get the higher MAP?</p>
+<p>How the code does it:</p>
+<ul>
+<li>Each query has 50 documents, 5 of them relevant. A system gives relevant documents a higher score on average, plus noise.</li>
+<li>How much higher changes a lot from query to query. System 2 gets 0.15 extra on every query.</li>
+<li>We compute AP of both systems for 20,000 queries.</li>
+<li>Then we pretend our test set has only 10, 50, 200 or 1000 of these queries, 4,000 times each, and count how often system 2 has the higher MAP.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -7008,19 +7042,25 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">simulate</span><span class="p">(</span><span class="n">n_queries</span><span class="p">,</span> <span class="n">rng</span><span class="p">,</span> <span class="n">better</span><span class="o">=</span><span class="mf">0.15</span><span class="p">):</span>
-    <span class="n">hard</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">n_queries</span><span class="p">)</span>                      <span class="c1"># difficulty of each query</span>
+    <span class="n">hard</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="mf">1.2</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">n_queries</span><span class="p">)</span>                      <span class="c1"># how far relevant documents stand out, low = hard query</span>
     <span class="n">ap</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="n">n_queries</span><span class="p">))</span>
     <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_queries</span><span class="p">):</span>
-        <span class="n">rel</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="nb">int</span><span class="p">);</span> <span class="n">rel</span><span class="p">[:</span><span class="mi">5</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="c1"># 50 documents, first 5 are relevant</span>
+        <span class="n">rel</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span>
+        <span class="n">rel</span><span class="p">[:</span><span class="mi">5</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
         <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="c1"># relevant documents get a bonus, system 2 gets slightly more</span>
             <span class="n">score</span> <span class="o">=</span> <span class="n">rel</span> <span class="o">*</span> <span class="p">(</span><span class="n">hard</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="o">+</span> <span class="n">s</span> <span class="o">*</span> <span class="n">better</span><span class="p">)</span> <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">normal</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
+            <span class="c1"># sort by score and compute average precision</span>
             <span class="n">ap</span><span class="p">[</span><span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="n">average_precision</span><span class="p">(</span><span class="n">rel</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argsort</span><span class="p">(</span><span class="o">-</span><span class="n">score</span><span class="p">)],</span> <span class="mi">5</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">ap</span>
 
 <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">ap</span> <span class="o">=</span> <span class="n">simulate</span><span class="p">(</span><span class="mi">20_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"spread of AP across queries: </span><span class="si">%.2f</span><span class="s2">"</span> <span class="o">%</span> <span class="n">ap</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">std</span><span class="p">(),</span> <span class="s2">"| gap between systems: </span><span class="si">%.3f</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">ap</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">-</span> <span class="n">ap</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
+<span class="c1"># gap between the systems for each query</span>
 <span class="n">d</span> <span class="o">=</span> <span class="n">ap</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">ap</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="c1"># pick n queries at random 4,000 times, how often is the average gap above 0?</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"system 2 wins"</span><span class="p">:</span> <span class="p">{</span><span class="n">n</span><span class="p">:</span> <span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="p">(</span><span class="mi">4000</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">1000</span><span class="p">)}})</span><span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="s2">"queries in test set"</span><span class="p">)</span>
 </pre></div>
 </div>

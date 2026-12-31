@@ -6508,6 +6508,22 @@ a.anchor-link {
 <li>What happens if we look at the test every day and stop when it is significant?</li>
 <li>Does post-hoc power tell us anything new?</li>
 </ol>
+<p><strong>What is the code trying to do?</strong></p>
+<p>We cannot tell from one real A/B test whether its answer was right. In a simulation we can, because we set the true conversion rate of both pages ourselves. So the idea in every section is the same:</p>
+<ul>
+<li>Decide the truth, e.g. "both pages convert at 4%" or "new page is 5% better".</li>
+<li>Run thousands of fake A/B tests with that truth.</li>
+<li>Count how often the test gives the wrong answer, or finds the lift.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>BASE</code> – conversion rate of the old page</li>
+<li>arm – one side of the test, A (old page) or B (new page)</li>
+<li>lift – relative change, so 5% lift on 4% means 4.2%</li>
+<li><code>ALPHA</code> – false alarm rate we accept, 5%</li>
+<li><code>POWER</code> – chance of finding the lift if it is real, 80%</li>
+<li><code>rng</code> – random number generator with a fixed seed, so you get the same numbers on every run</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6540,13 +6556,14 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1)-How-many-visitors?">1) How many visitors?<a class="anchor-link" href="#1)-How-many-visitors?">¶</a></h2><p>This is the formula the post left for later. For two conversion rates p1 and p2, visitors needed <strong>per arm</strong>:</p>
+<h2 id="1)-How-many-visitors?">1) How many visitors?<a class="anchor-link" href="#1)-How-many-visitors?">¶</a></h2><p>For two conversion rates p1 and p2, visitors needed <strong>per arm</strong>:</p>
 <pre><code>n = (z_alpha + z_power)² × (p1(1 − p1) + p2(1 − p2)) / (p2 − p1)²
 
 z_alpha = 1.96 for a two-sided test at 5%
 z_power = 0.84 for 80% power
 </code></pre>
 <p>The gap between p1 and p2 is squared, so half the effect needs about four times the visitors.</p>
+<p><strong>What the code does:</strong> put the formula in a function, then call it for four different lifts.</p>
 </div>
 </div>
 </div>
@@ -6559,10 +6576,14 @@ z_power = 0.84 for 80% power
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">visitors_per_arm</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">lift</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="n">ALPHA</span><span class="p">,</span> <span class="n">power</span><span class="o">=</span><span class="n">POWER</span><span class="p">):</span>
+    <span class="c1"># conversion rate of old and new page</span>
     <span class="n">p1</span><span class="p">,</span> <span class="n">p2</span> <span class="o">=</span> <span class="n">base</span><span class="p">,</span> <span class="n">base</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">+</span> <span class="n">lift</span><span class="p">)</span>
+    <span class="c1"># 1.96 + 0.84 for the default alpha and power</span>
     <span class="n">z</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">alpha</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="n">power</span><span class="p">)</span>
+    <span class="c1"># the formula above, rounded up to a full visitor</span>
     <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">z</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">*</span> <span class="p">(</span><span class="n">p1</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">p1</span><span class="p">)</span> <span class="o">+</span> <span class="n">p2</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">p2</span><span class="p">))</span> <span class="o">/</span> <span class="p">(</span><span class="n">p2</span> <span class="o">-</span> <span class="n">p1</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
 
+<span class="c1"># one row per lift</span>
 <span class="n">sizes</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"relative lift"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"1%"</span><span class="p">,</span> <span class="s2">"2%"</span><span class="p">,</span> <span class="s2">"5%"</span><span class="p">,</span> <span class="s2">"10%"</span><span class="p">],</span>
                       <span class="s2">"visitors per arm"</span><span class="p">:</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">visitors_per_arm</span><span class="p">(</span><span class="n">BASE</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">.01</span><span class="p">,</span> <span class="mf">.02</span><span class="p">,</span> <span class="mf">.05</span><span class="p">,</span> <span class="mf">.10</span><span class="p">)]})</span>
 <span class="n">sizes</span>
@@ -6636,6 +6657,12 @@ z_power = 0.84 for 80% power
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><strong>Check the formula by simulation.</strong> Run 20,000 A/B tests with a real 5% lift, each with the size above. About 80% should come out significant.</p>
+<p>How the code does it:</p>
+<ul>
+<li><code>p_values</code> runs many tests in one go. For each test it draws the number of buyers in both arms and returns the p-value.</li>
+<li>We call it three times: real 5% lift, real 1% lift, and no lift at all.</li>
+<li>Share of p-values below 5% = share of tests which came out significant.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6648,13 +6675,19 @@ z_power = 0.84 for 80% power
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">p_values</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">p1</span><span class="p">,</span> <span class="n">p2</span><span class="p">,</span> <span class="n">trials</span><span class="p">,</span> <span class="n">rng</span><span class="p">):</span>
+    <span class="c1"># number of buyers in each arm, one value per simulated test</span>
     <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">binomial</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">p1</span><span class="p">,</span> <span class="n">trials</span><span class="p">),</span> <span class="n">rng</span><span class="o">.</span><span class="n">binomial</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">p2</span><span class="p">,</span> <span class="n">trials</span><span class="p">)</span>
+    <span class="c1"># conversion rate of both arms together</span>
     <span class="n">pool</span> <span class="o">=</span> <span class="p">(</span><span class="n">a</span> <span class="o">+</span> <span class="n">b</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">n</span><span class="p">)</span>
+    <span class="c1"># gap between arms divided by its standard error</span>
     <span class="n">z</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="n">a</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">pool</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pool</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span><span class="p">)</span>
+    <span class="c1"># two-sided p-value: chance of a gap this big, in either direction, by luck</span>
     <span class="k">return</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">sf</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">z</span><span class="p">))</span>
 
 <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># visitors per arm chosen for a 5% lift</span>
 <span class="n">n</span> <span class="o">=</span> <span class="n">visitors_per_arm</span><span class="p">(</span><span class="n">BASE</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">)</span>
+<span class="c1"># (p-values &lt; ALPHA) is True / False per test, .mean() gives the share of True</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"power, real 5</span><span class="si">% li</span><span class="s2">ft      :"</span><span class="p">,</span> <span class="p">(</span><span class="n">p_values</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="n">BASE</span> <span class="o">*</span> <span class="mf">1.05</span><span class="p">,</span> <span class="mi">20_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">ALPHA</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"power, 1</span><span class="si">% li</span><span class="s2">ft, same size:"</span><span class="p">,</span> <span class="p">(</span><span class="n">p_values</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="n">BASE</span> <span class="o">*</span> <span class="mf">1.01</span><span class="p">,</span> <span class="mi">20_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">ALPHA</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"no lift at all (type 1)  :"</span><span class="p">,</span> <span class="p">(</span><span class="n">p_values</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="mi">20_000</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">ALPHA</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
@@ -6686,7 +6719,8 @@ no lift at all (type 1)  : 0.05115
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>With a size chosen for a 5% lift, a real 1% lift is missed most of the time. "Not significant" there does not mean "no effect".</p>
-<h2 id="2)-MDE:-what-can-we-detect-with-the-traffic-we-have?">2) MDE: what can we detect with the traffic we have?<a class="anchor-link" href="#2)-MDE:-what-can-we-detect-with-the-traffic-we-have?">¶</a></h2>
+<h2 id="2)-MDE:-what-can-we-detect-with-the-traffic-we-have?">2) MDE: what can we detect with the traffic we have?<a class="anchor-link" href="#2)-MDE:-what-can-we-detect-with-the-traffic-we-have?">¶</a></h2><p>Same formula, other way round. Now visitors are fixed and we look for the lift.</p>
+<p>How the code does it: guess a lift and ask the formula how many visitors it needs. If it needs more than we have, the lift is too small to detect, so try a bigger one. Else try a smaller one. After 60 rounds the guess has settled.</p>
 </div>
 </div>
 </div>
@@ -6701,14 +6735,21 @@ no lift at all (type 1)  : 0.05115
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">mde</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="n">ALPHA</span><span class="p">,</span> <span class="n">power</span><span class="o">=</span><span class="n">POWER</span><span class="p">):</span>
     <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="p">,</span> <span class="mf">2.0</span>                       <span class="c1"># binary search on the lift</span>
     <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">60</span><span class="p">):</span>
+        <span class="c1"># guess the middle of the range</span>
         <span class="n">mid</span> <span class="o">=</span> <span class="p">(</span><span class="n">lo</span> <span class="o">+</span> <span class="n">hi</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span>
+        <span class="c1"># needs more visitors than we have -&gt; lift must be bigger, else try smaller</span>
         <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="p">(</span><span class="n">mid</span><span class="p">,</span> <span class="n">hi</span><span class="p">)</span> <span class="k">if</span> <span class="n">visitors_per_arm</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">mid</span><span class="p">,</span> <span class="n">alpha</span><span class="p">,</span> <span class="n">power</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">n</span> <span class="k">else</span> <span class="p">(</span><span class="n">lo</span><span class="p">,</span> <span class="n">mid</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">hi</span>
 
+<span class="c1"># 40 traffic sizes from 10 thousand to 10 million, evenly spaced on log scale</span>
 <span class="n">traffic</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">logspace</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">40</span><span class="p">)</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">6.5</span><span class="p">,</span> <span class="mf">3.4</span><span class="p">))</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">traffic</span><span class="p">,</span> <span class="p">[</span><span class="mi">100</span> <span class="o">*</span> <span class="n">mde</span><span class="p">(</span><span class="n">BASE</span><span class="p">,</span> <span class="n">n_</span><span class="p">)</span> <span class="k">for</span> <span class="n">n_</span> <span class="ow">in</span> <span class="n">traffic</span><span class="p">])</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"visitors per arm"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"smallest detectable lift, %"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"visitors per arm"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"smallest detectable lift, %"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">.3</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="c1"># 5M in total is 2.5M per arm</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"5M visitors in total (2.5M per arm) detect a lift of </span><span class="si">{</span><span class="mi">100</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">mde</span><span class="p">(</span><span class="n">BASE</span><span class="p">,</span><span class="w"> </span><span class="mi">2_500_000</span><span class="p">)</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">% or more"</span><span class="p">)</span>
 </pre></div>
 </div>
@@ -6746,6 +6787,14 @@ no lift at all (type 1)  : 0.05115
 <li>look once, on day 14</li>
 <li>look every day, stop on the first day with p &lt; 5%</li>
 </ul>
+<p><strong>Why does daily checking go wrong?</strong> Both arms are the same, so z only wanders around 0 by luck. If we look once, we are fooled only if z is beyond 1.96 on that day. If we look daily and stop, we are fooled if it goes beyond on <strong>any</strong> of the 14 days, even if it would have come back later.</p>
+<p>How the code does it:</p>
+<ul>
+<li>Draw buyers for each day, for 10,000 tests. This is a table with one row per test and one column per day.</li>
+<li>Running total over days gives what we would see on the dashboard each day.</li>
+<li>Compute z and "is it significant" for every test on every day.</li>
+<li>Look once = take the last column. Look daily = is any column True.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6758,14 +6807,20 @@ no lift at all (type 1)  : 0.05115
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># 14 days, 10,000 visitors per arm per day, 10,000 simulated tests</span>
 <span class="n">days</span><span class="p">,</span> <span class="n">daily</span><span class="p">,</span> <span class="n">trials</span> <span class="o">=</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">10_000</span><span class="p">,</span> <span class="mi">10_000</span>
+<span class="c1"># buyers per day at the same 4% for both arms, cumsum(1) = running total over days</span>
 <span class="n">a</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">binomial</span><span class="p">(</span><span class="n">daily</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">days</span><span class="p">))</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
 <span class="n">b</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">binomial</span><span class="p">(</span><span class="n">daily</span><span class="p">,</span> <span class="n">BASE</span><span class="p">,</span> <span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">days</span><span class="p">))</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="c1"># visitors per arm seen till each day: 10,000, 20,000, ...</span>
 <span class="n">n_seen</span> <span class="o">=</span> <span class="n">daily</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">days</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+<span class="c1"># same z as in section 1, now for every test on every day</span>
 <span class="n">pool</span> <span class="o">=</span> <span class="p">(</span><span class="n">a</span> <span class="o">+</span> <span class="n">b</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">n_seen</span><span class="p">)</span>
 <span class="n">z</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="n">a</span><span class="p">)</span> <span class="o">/</span> <span class="n">n_seen</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">pool</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pool</span><span class="p">)</span> <span class="o">/</span> <span class="n">n_seen</span><span class="p">)</span>
+<span class="c1"># True where that test looks significant on that day</span>
 <span class="n">sig</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">sf</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">z</span><span class="p">))</span> <span class="o">&lt;</span> <span class="n">ALPHA</span>
 
+<span class="c1"># sig[:, -1] = last day only, sig.any(1) = at least one of the 14 days</span>
 <span class="n">peek</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"false positives"</span><span class="p">:</span> <span class="p">[</span><span class="n">sig</span><span class="p">[:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">sig</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()]},</span>
                     <span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s2">"look once on day 14"</span><span class="p">,</span> <span class="s2">"look daily, stop when significant"</span><span class="p">])</span>
 <span class="n">peek</span>
@@ -6818,6 +6873,17 @@ no lift at all (type 1)  : 0.05115
 </div>
 </div>
 </div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=21a40573">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<p>Same table. Now we count, for each day, how many tests have been significant at least once by then.</p>
+</div>
+</div>
+</div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-10">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -6827,8 +6893,12 @@ no lift at all (type 1)  : 0.05115
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">6.5</span><span class="p">,</span> <span class="mf">3.2</span><span class="p">))</span>
+<span class="c1"># maximum.accumulate: once a test is significant it stays marked, since we would have stopped there</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">days</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="o">.</span><span class="n">accumulate</span><span class="p">(</span><span class="n">sig</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">)</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="mf">.05</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"grey"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"days of peeking"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"share of A/A tests called a win or loss"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">axhline</span><span class="p">(</span><span class="mf">.05</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">"--"</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="s2">"grey"</span><span class="p">)</span>      <span class="c1"># the 5% we planned for</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"days of peeking"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"share of A/A tests called a win or loss"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 </div>
 </div>
@@ -6855,6 +6925,7 @@ no lift at all (type 1)  : 0.05115
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><strong>Fix:</strong> decide the size first and look once, or use a sequential test which is designed for repeated looks.</p>
 <h2 id="4)-Post-hoc-power">4) Post-hoc power<a class="anchor-link" href="#4)-Post-hoc-power">¶</a></h2><p>If we compute power from the effect we just observed, it is only the p-value written in another way. Same p-value, same power, whatever the test was.</p>
+<p>How the code does it: turn the p-value back into z, pretend that this z is the true effect, and ask how often a repeat of the test would be beyond 1.96. Only the p-value goes in, nothing else about the test.</p>
 </div>
 </div>
 </div>
@@ -6867,7 +6938,10 @@ no lift at all (type 1)  : 0.05115
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">observed_power</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>
-    <span class="n">z</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">isf</span><span class="p">(</span><span class="n">p</span> <span class="o">/</span> <span class="mi">2</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">isf</span><span class="p">(</span><span class="n">ALPHA</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="c1"># z which gives this p-value, and the cut-off 1.96</span>
+    <span class="n">z</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">isf</span><span class="p">(</span><span class="n">p</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">c</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">isf</span><span class="p">(</span><span class="n">ALPHA</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="c1"># chance that a repeat lands beyond +1.96 or below -1.96, if the true z is the one observed</span>
     <span class="k">return</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">sf</span><span class="p">(</span><span class="n">c</span> <span class="o">-</span> <span class="n">z</span><span class="p">)</span> <span class="o">+</span> <span class="n">stats</span><span class="o">.</span><span class="n">norm</span><span class="o">.</span><span class="n">cdf</span><span class="p">(</span><span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="n">z</span><span class="p">)</span>
 
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"p-value"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">,</span> <span class="mf">0.50</span><span class="p">],</span> <span class="s2">"post-hoc power"</span><span class="p">:</span> <span class="p">[</span><span class="n">observed_power</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">,</span> <span class="mf">0.50</span><span class="p">)]})</span>

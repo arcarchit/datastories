@@ -6507,6 +6507,21 @@ a.anchor-link {
 <li><strong>Continuous batching</strong> with the same reservation</li>
 <li><strong>Continuous batching + paged KV cache</strong></li>
 </ol>
+<p><strong>What is the code trying to do?</strong></p>
+<p>There is no real model here. We only keep the accounts: which request holds how much memory, and how many requests get a token at each step. This is enough to see why paging helps.</p>
+<ul>
+<li><strong>Section 1:</strong> arithmetic, how much memory one token needs and how many tokens fit in the GPU.</li>
+<li><strong>Section 2:</strong> make 600 requests with random lengths.</li>
+<li><strong>Section 3:</strong> serve them with the simulator in the three ways above and compare.</li>
+<li><strong>Sections 4 and 5:</strong> arithmetic on wasted memory and on sharing a common prompt.</li>
+</ul>
+<p><strong>Words used in the code</strong></p>
+<ul>
+<li><code>CAPACITY</code> – how many tokens of KV cache fit in memory</li>
+<li><code>BLOCK</code> – tokens per block, 16</li>
+<li><code>held</code> – blocks reserved right now</li>
+<li>preempt – throw out a running request to free its blocks, it starts again later</li>
+</ul>
 </div>
 </div>
 </div>
@@ -6539,6 +6554,7 @@ a.anchor-link {
 <h2 id="1)-How-big-is-the-KV-cache?">1) How big is the KV cache?<a class="anchor-link" href="#1)-How-big-is-the-KV-cache?">¶</a></h2><pre><code>bytes per token = 2 (key and value) × layers × KV heads × head size × bytes per number
 </code></pre>
 <p>Say a model with 32 layers, 8 KV heads, head size 128, in FP16.</p>
+<p>How the code does it: multiply the numbers above, then divide 20 GB by it.</p>
 </div>
 </div>
 </div>
@@ -6550,9 +6566,11 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">per_token</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="mi">32</span> <span class="o">*</span> <span class="mi">8</span> <span class="o">*</span> <span class="mi">128</span> <span class="o">*</span> <span class="mi">2</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># key and value × layers × KV heads × head size × 2 bytes (FP16)</span>
+<span class="n">per_token</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="mi">32</span> <span class="o">*</span> <span class="mi">8</span> <span class="o">*</span> <span class="mi">128</span> <span class="o">*</span> <span class="mi">2</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"per token: </span><span class="si">{</span><span class="n">per_token</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1024</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> KB"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"one sequence of 8,192 tokens: </span><span class="si">{</span><span class="n">per_token</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">8192</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1024</span><span class="o">**</span><span class="mi">3</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> GB"</span><span class="p">)</span>
+<span class="c1"># tokens which fit in 20 GB</span>
 <span class="n">CAPACITY</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="mi">20</span> <span class="o">*</span> <span class="mi">1024</span><span class="o">**</span><span class="mi">3</span> <span class="o">/</span> <span class="n">per_token</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"20 GB left after weights holds </span><span class="si">{</span><span class="n">CAPACITY</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> tokens, i.e. </span><span class="si">{</span><span class="n">CAPACITY</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="mi">8192</span><span class="si">}</span><span class="s2"> sequences if each reserves 8,192"</span><span class="p">)</span>
 </pre></div>
@@ -6583,6 +6601,7 @@ one sequence of 8,192 tokens: 1.0 GB
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="2)-Requests">2) Requests<a class="anchor-link" href="#2)-Requests">¶</a></h2><p>Most requests are much shorter than the maximum. That gap is the waste.</p>
+<p>How the code does it: draw prompt and output lengths from a lognormal (many short, few long) and compare the average with the 8,192 tokens which would be reserved.</p>
 </div>
 </div>
 </div>
@@ -6596,6 +6615,7 @@ one sequence of 8,192 tokens: 1.0 GB
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">N</span><span class="p">,</span> <span class="n">MAX_LEN</span><span class="p">,</span> <span class="n">BLOCK</span> <span class="o">=</span> <span class="mi">600</span><span class="p">,</span> <span class="mi">8192</span><span class="p">,</span> <span class="mi">16</span>
+<span class="c1"># many short, few long, kept between 20 (or 10) and 4,000 tokens</span>
 <span class="n">prompt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">lognormal</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mf">.8</span><span class="p">,</span> <span class="n">N</span><span class="p">),</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">4000</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 <span class="n">output</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">lognormal</span><span class="p">(</span><span class="mf">5.3</span><span class="p">,</span> <span class="mf">.8</span><span class="p">,</span> <span class="n">N</span><span class="p">),</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">4000</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"average prompt </span><span class="si">%d</span><span class="s2">, average output </span><span class="si">%d</span><span class="s2">, reserved </span><span class="si">%d</span><span class="s2">"</span> <span class="o">%</span> <span class="p">(</span><span class="n">prompt</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">output</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">MAX_LEN</span><span class="p">))</span>
@@ -6632,6 +6652,14 @@ share of reserved memory that is ever used: 9.7%
 <li>Prefill time is ignored, so do not read this as a benchmark.</li>
 <li>With paging we admit a request if its prompt fits. If blocks run out later, we preempt the newest sequence and it starts again.</li>
 </ul>
+<p>How the code does it: <code>simulate</code> is one big loop, and one round of it is one decode step.</p>
+<ol>
+<li><strong>Admit</strong> – take waiting requests while there is memory. Continuous batching does it at every step, static batching only when the whole batch is over.</li>
+<li><strong>Make room</strong> (only with paging) – if the next token of everyone does not fit, throw out the newest request.</li>
+<li><strong>Generate</strong> – every running request gets one token.</li>
+<li><strong>Clock</strong> – add the time of this step.</li>
+<li><strong>Release</strong> – remove finished requests. Static batching waits until all are finished.</li>
+</ol>
 </div>
 </div>
 </div>
@@ -6646,27 +6674,45 @@ share of reserved memory that is ever used: 9.7%
 <div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">simulate</span><span class="p">(</span><span class="n">paged</span><span class="p">,</span> <span class="n">continuous</span><span class="p">,</span> <span class="n">max_batch</span><span class="o">=</span><span class="mi">256</span><span class="p">):</span>
     <span class="n">waiting</span><span class="p">,</span> <span class="n">running</span> <span class="o">=</span> <span class="n">deque</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">N</span><span class="p">)),</span> <span class="p">[]</span>               <span class="c1"># running: [request, tokens generated]</span>
     <span class="n">blocks_total</span> <span class="o">=</span> <span class="n">CAPACITY</span> <span class="o">//</span> <span class="n">BLOCK</span>
-    <span class="n">need</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span><span class="p">:</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="n">prompt</span><span class="p">[</span><span class="n">r</span><span class="p">]</span> <span class="o">+</span> <span class="n">g</span><span class="p">)</span> <span class="o">//</span> <span class="n">BLOCK</span><span class="p">)</span>      <span class="c1"># blocks, rounded up</span>
-    <span class="n">time_ms</span> <span class="o">=</span> <span class="n">steps</span> <span class="o">=</span> <span class="n">done</span> <span class="o">=</span> <span class="n">preempted</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> <span class="n">batch</span><span class="p">,</span> <span class="n">used</span><span class="p">,</span> <span class="n">first</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">{}</span>
+    <span class="n">need</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span><span class="p">:</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="n">prompt</span><span class="p">[</span><span class="n">r</span><span class="p">]</span> <span class="o">+</span> <span class="n">g</span><span class="p">)</span> <span class="o">//</span> <span class="n">BLOCK</span><span class="p">)</span>      <span class="c1"># blocks a request needs, rounded up</span>
+    <span class="c1"># counters, then lists we fill at every step</span>
+    <span class="n">time_ms</span> <span class="o">=</span> <span class="n">steps</span> <span class="o">=</span> <span class="n">done</span> <span class="o">=</span> <span class="n">preempted</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">batch</span><span class="p">,</span> <span class="n">used</span><span class="p">,</span> <span class="n">first</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">{}</span>
     <span class="k">while</span> <span class="n">done</span> <span class="o">&lt;</span> <span class="n">N</span><span class="p">:</span>
+        <span class="c1"># 1) admit new requests</span>
         <span class="k">if</span> <span class="n">continuous</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">running</span><span class="p">:</span>
+            <span class="c1"># blocks in use: real need with paging, full reservation without</span>
             <span class="n">held</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">need</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">g</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">running</span><span class="p">)</span> <span class="k">if</span> <span class="n">paged</span> <span class="k">else</span> <span class="nb">len</span><span class="p">(</span><span class="n">running</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">MAX_LEN</span> <span class="o">//</span> <span class="n">BLOCK</span><span class="p">)</span>
             <span class="k">while</span> <span class="n">waiting</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">running</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">max_batch</span><span class="p">:</span>
+                <span class="c1"># blocks this request asks for</span>
                 <span class="n">ask</span> <span class="o">=</span> <span class="n">need</span><span class="p">(</span><span class="n">waiting</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">paged</span> <span class="k">else</span> <span class="n">MAX_LEN</span> <span class="o">//</span> <span class="n">BLOCK</span>
+                <span class="c1"># no space, stop admitting</span>
                 <span class="k">if</span> <span class="n">held</span> <span class="o">+</span> <span class="n">ask</span> <span class="o">&gt;</span> <span class="n">blocks_total</span><span class="p">:</span> <span class="k">break</span>
                 <span class="n">running</span><span class="o">.</span><span class="n">append</span><span class="p">([</span><span class="n">waiting</span><span class="o">.</span><span class="n">popleft</span><span class="p">(),</span> <span class="mi">0</span><span class="p">]);</span> <span class="n">held</span> <span class="o">+=</span> <span class="n">ask</span>
+        <span class="c1"># 2) next token of everyone must fit, else preempt the newest request</span>
         <span class="k">if</span> <span class="n">paged</span><span class="p">:</span>
             <span class="k">while</span> <span class="nb">sum</span><span class="p">(</span><span class="n">need</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="n">g</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">running</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">blocks_total</span><span class="p">:</span>
                 <span class="n">waiting</span><span class="o">.</span><span class="n">appendleft</span><span class="p">(</span><span class="n">running</span><span class="o">.</span><span class="n">pop</span><span class="p">()[</span><span class="mi">0</span><span class="p">]);</span> <span class="n">preempted</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="c1"># 3) generate one token for each request which is not finished</span>
         <span class="n">active</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">running</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]]</span>    <span class="c1"># static batch: finished ones still hold their place</span>
         <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">active</span><span class="p">:</span>
             <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="n">time_ms</span> <span class="o">+=</span> <span class="mi">20</span> <span class="o">+</span> <span class="mf">.05</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">running</span><span class="p">);</span> <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">active</span><span class="p">:</span> <span class="n">first</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">time_ms</span><span class="p">)</span>
-        <span class="n">batch</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">active</span><span class="p">));</span> <span class="n">used</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">prompt</span><span class="p">[</span><span class="n">r</span><span class="p">]</span> <span class="o">+</span> <span class="n">g</span> <span class="k">for</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">running</span><span class="p">)</span> <span class="o">/</span> <span class="n">CAPACITY</span><span class="p">)</span>
-        <span class="n">finished</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">active</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]];</span> <span class="n">done</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">finished</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">continuous</span><span class="p">:</span> <span class="n">running</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">running</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]]</span>
-        <span class="k">elif</span> <span class="nb">all</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">running</span><span class="p">):</span> <span class="n">running</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1"># 4) clock: fixed cost of the step + small cost per sequence</span>
+        <span class="n">time_ms</span> <span class="o">+=</span> <span class="mi">20</span> <span class="o">+</span> <span class="mf">.05</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">running</span><span class="p">)</span>
+        <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="c1"># time when each request got its first token</span>
+        <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">active</span><span class="p">:</span>
+            <span class="n">first</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">time_ms</span><span class="p">)</span>
+        <span class="c1"># notes for the chart and the table</span>
+        <span class="n">batch</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">active</span><span class="p">))</span>
+        <span class="n">used</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">prompt</span><span class="p">[</span><span class="n">r</span><span class="p">]</span> <span class="o">+</span> <span class="n">g</span> <span class="k">for</span> <span class="n">r</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">running</span><span class="p">)</span> <span class="o">/</span> <span class="n">CAPACITY</span><span class="p">)</span>
+        <span class="c1"># 5) release finished requests</span>
+        <span class="n">finished</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">active</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]]</span>
+        <span class="n">done</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">finished</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">continuous</span><span class="p">:</span>
+            <span class="n">running</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">running</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]]</span>
+        <span class="k">elif</span> <span class="nb">all</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="n">output</span><span class="p">[</span><span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">running</span><span class="p">):</span>
+            <span class="n">running</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"tokens per second"</span><span class="p">:</span> <span class="n">output</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">time_ms</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">,</span> <span class="s2">"average active sequences"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">batch</span><span class="p">),</span> <span class="s2">"KV memory really used"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">used</span><span class="p">),</span>
             <span class="s2">"median time to first token, s"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span> <span class="o">/</span> <span class="mi">1000</span><span class="p">,</span> <span class="s2">"preemptions"</span><span class="p">:</span> <span class="n">preempted</span><span class="p">},</span> <span class="n">batch</span>
 
@@ -6742,6 +6788,17 @@ share of reserved memory that is ever used: 9.7%
 </div>
 </div>
 </div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1c302970">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<p>How many requests got a token at each step. Higher is better. A line which ends earlier means all requests were done in fewer steps.</p>
+</div>
+</div>
+</div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=cell-08">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -6751,8 +6808,13 @@ share of reserved memory that is ever used: 9.7%
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mf">7.5</span><span class="p">,</span> <span class="mf">3.3</span><span class="p">))</span>
-<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span> <span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">k</span><span class="p">)</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">xscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"decode step"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"active sequences"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">8</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">k</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xscale</span><span class="p">(</span><span class="s2">"log"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"decode step"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"active sequences"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 </div>
 </div>
@@ -6783,6 +6845,7 @@ share of reserved memory that is ever used: 9.7%
 <li><strong>Paging</strong> is what makes the batch big, since a sequence holds only the blocks it needs. Model weights are read once per step whatever the batch, so more sequences means more tokens for nearly the same time.</li>
 </ul>
 <h2 id="4)-What-is-wasted-with-paging?">4) What is wasted with paging?<a class="anchor-link" href="#4)-What-is-wasted-with-paging?">¶</a></h2><p>Only the empty part of the last block of each sequence. Small blocks waste less, but the block table gets longer.</p>
+<p>How the code does it: round each request up to full blocks, and compare with the tokens really stored.</p>
 </div>
 </div>
 </div>
@@ -6795,6 +6858,7 @@ share of reserved memory that is ever used: 9.7%
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">tokens</span> <span class="o">=</span> <span class="n">prompt</span> <span class="o">+</span> <span class="n">output</span>
+<span class="c1"># 1 - tokens stored / space taken after rounding up to full blocks</span>
 <span class="n">waste</span> <span class="o">=</span> <span class="k">lambda</span> <span class="n">b</span><span class="p">:</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">tokens</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">tokens</span> <span class="o">/</span> <span class="n">b</span><span class="p">)</span> <span class="o">*</span> <span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
 <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"memory wasted"</span><span class="p">:</span> <span class="p">{</span><span class="sa">f</span><span class="s2">"block of </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">waste</span><span class="p">(</span><span class="n">b</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">256</span><span class="p">)}</span> <span class="o">|</span> <span class="p">{</span><span class="s2">"reserve 8,192"</span><span class="p">:</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">tokens</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="p">(</span><span class="n">N</span> <span class="o">*</span> <span class="n">MAX_LEN</span><span class="p">)}})</span>
 </pre></div>
@@ -6866,6 +6930,7 @@ share of reserved memory that is ever used: 9.7%
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="5)-Sharing-a-system-prompt">5) Sharing a system prompt<a class="anchor-link" href="#5)-Sharing-a-system-prompt">¶</a></h2><p>Say every request starts with the same 1,000 token system prompt. With a block table they can all point to the same blocks.</p>
+<p>How the code does it: without sharing, each user stores system prompt + own tokens. With sharing, the full blocks of the system prompt are stored once, and only the leftover part (1000 is not a multiple of 16) is stored per user.</p>
 </div>
 </div>
 </div>
@@ -6879,7 +6944,9 @@ share of reserved memory that is ever used: 9.7%
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">users</span><span class="p">,</span> <span class="n">system</span> <span class="o">=</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span>
 <span class="n">own</span> <span class="o">=</span> <span class="n">tokens</span><span class="p">[:</span><span class="n">users</span><span class="p">]</span>
+<span class="c1"># everyone stores system prompt + own tokens</span>
 <span class="n">no_share</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">((</span><span class="n">system</span> <span class="o">+</span> <span class="n">own</span><span class="p">)</span> <span class="o">/</span> <span class="n">BLOCK</span><span class="p">))</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+<span class="c1"># full system blocks once, the leftover + own tokens for each user</span>
 <span class="n">share</span> <span class="o">=</span> <span class="n">system</span> <span class="o">//</span> <span class="n">BLOCK</span> <span class="o">+</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">((</span><span class="n">system</span> <span class="o">%</span> <span class="n">BLOCK</span> <span class="o">+</span> <span class="n">own</span><span class="p">)</span> <span class="o">/</span> <span class="n">BLOCK</span><span class="p">))</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">users</span><span class="si">}</span><span class="s2"> sequences: </span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">no_share</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> blocks without sharing, </span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">share</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> with sharing (</span><span class="si">{</span><span class="mi">1</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">share</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">no_share</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2"> less)"</span><span class="p">)</span>
 </pre></div>
